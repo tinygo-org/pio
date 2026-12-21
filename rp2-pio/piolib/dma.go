@@ -271,6 +271,14 @@ func (ch dmaChannel) Pull8(dst []byte, src *byte, dreq uint32) error {
 
 // Pull32 reads the memory location at src into dst slice, incrementing dst pointer but not src.
 func dmaPull[T uint8 | uint16 | uint32](ch dmaChannel, dst []T, src *T, dreq uint32) error {
+	if err := dmaStartPull(ch, dst, src, dreq); err != nil {
+		return err
+	}
+	return ch.wait()
+}
+
+// dmaStartPull starts a pull and does not wait for it to finish.
+func dmaStartPull[T uint8 | uint16 | uint32](ch dmaChannel, dst []T, src *T, dreq uint32) error {
 	// If currently busy we wait until safe to edit hardware registers.
 	deadline := ch.dl.newDeadline()
 	for ch.busy() {
@@ -300,8 +308,12 @@ func dmaPull[T uint8 | uint16 | uint32](ch dmaChannel, dst []T, src *T, dreq uin
 
 	// We begin our DMA transfer here!
 	hw.CTRL_TRIG.Set(cc.CTRL)
+	return nil
+}
 
-	deadline = ch.dl.newDeadline()
+// wait waits for the transfer to finish, and aborts it on timeout.
+func (ch dmaChannel) wait() error {
+	deadline := ch.dl.newDeadline()
 	for ch.busy() {
 		if deadline.expired() {
 			ch.abort()
