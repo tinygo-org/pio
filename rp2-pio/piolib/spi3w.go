@@ -180,8 +180,19 @@ func (spi *SPI3w) CmdRead(cmd uint32, r []uint32) (err error) {
 
 	spi.prepTx(uint32(readBits), writeBits)
 	deadline := spi.newDeadline()
-	spi.sm.TxPut(cmd)
-	err = spi.read(r, deadline)
+	if spi.IsDMAEnabled() {
+		// Start the DMA before the command. Else the RX FIFO can fill, and the
+		// stalled IN samples the last bit of a word late and reads the next bit.
+		err = dmaStartPull(spi.dma, r, &spi.sm.RxReg().Reg, dmaPIO_RxDREQ(spi.sm))
+		if err != nil {
+			return err
+		}
+		spi.sm.TxPut(cmd)
+		err = spi.dma.wait()
+	} else {
+		spi.sm.TxPut(cmd)
+		err = spi.read(r, deadline)
+	}
 	if err != nil {
 		return err
 	}
